@@ -5,6 +5,9 @@
 # 🌐 Source: https://github.com/shashachkaaa/xioca
 # 📝 Docs:   https://www.gnu.org/licenses/agpl-3.0.html
 
+import ast
+from types import SimpleNamespace
+from urllib.parse import urlsplit
 import logging
 import html
 import time
@@ -12,11 +15,9 @@ import atexit
 import sys
 import os
 import re
-import io
 import json
 from pathlib import Path
 import requests
-import traceback
 import asyncio
 from datetime import datetime
 from packaging import version as ver
@@ -33,7 +34,6 @@ from aiogram.types import (
     FSInputFile
 )
 from aiogram.utils.keyboard import InlineKeyboardBuilder
-from meval import meval
 
 from pyrogram import Client, types
 from pyrogram.raw import functions, types
@@ -840,6 +840,95 @@ class BotManagerMod(loader.Module):
 		}
 	}
 
+	restart_event = None
+	worker_logs = None
+
+	@classmethod
+	def offline(cls, database, bot, owner, restart_event, logs):
+		module = cls()
+		module.db = database
+		module.bot = bot
+		module.all_modules = loader.ModulesManager(None, database, SimpleNamespace(id=owner))
+		module.restart_event = restart_event
+		module.worker_logs = logs
+		return module
+
+	async def dispatch_offline(self, call, message):
+		if call:
+			if not call.data:
+				return
+			if call.data in ("createfolder_yes", "update"):
+				return await call.answer(self.S("need_start"))
+			handlers = loader.get_callback_handlers(self)
+		else:
+			handlers = loader.get_message_handlers(self)
+		for handler in handlers.values():
+			if handler._filters(self, None, call or message):
+				return await handler(None, call or message)
+
+	def control_view(self, status):
+		uptime = str(datetime.now() - __start_time__).split(".")[0]
+		return dict(text=self.S(
+			"control_menu", status=self.S("status_on" if status else "status_off"),
+			count=len(self.all_modules.modules),
+			prefix=" | ".join(self.db.get("xioca.loader", "prefixes", ["."])),
+			uptime=self.S("uptime_prefix", uptime=uptime) if status else "\n",
+		), reply_markup=control(status, self.S))
+
+	async def notify_stopped(self):
+		self.all_modules.modules = await self.installed_modules()
+		await self.bot.send_message(self.all_modules.me.id, **self.control_view(False))
+
+	async def installed_modules(self):
+		urls = self.db.get("xioca.loader", "modules", [])
+		return await asyncio.to_thread(self.read_module_metadata, urls)
+
+	@staticmethod
+	def read_module_metadata(urls):
+		# Read metadata without importing plugins that may have crashed the worker.
+		items = {}
+		for path in sorted(Path("xioca/modules").glob("*.py")):
+			if path.name.startswith("_") or path.is_symlink():
+				continue
+			name, author, version, doc = path.stem, None, None, None
+			try:
+				tree = ast.parse(path.read_text(encoding="utf-8"))
+				for node in tree.body:
+					if isinstance(node, ast.ClassDef) and node.name.endswith("Mod"):
+						name = node.name[:-3]
+						doc = ast.get_docstring(node)
+						for dec in node.decorator_list:
+							if isinstance(dec, ast.Call) and getattr(dec.func, "attr", "") == "module":
+								values = [arg.value if isinstance(arg, ast.Constant) else None for arg in dec.args]
+								author, version = (values + [None, None])[:2]
+						break
+			except (OSError, UnicodeError, SyntaxError, ValueError, RecursionError):
+				pass
+			items[name.lower()] = SimpleNamespace(name=name, author=author, version=version,
+				__doc__=doc, path=path, url=None)
+		for url in urls:
+			name = Path(urlsplit(url).path).stem
+			if name:
+				item = items.setdefault(name.lower(), SimpleNamespace(name=name, author=None,
+					version=None, __doc__=None, path=None))
+				item.url = url
+		return list(items.values())
+
+	def offline_logs(self, level):
+		text = self.worker_logs.decode(errors="replace").replace(self.bot.token, "[token]")
+		text = re.sub(r"\x1b\[[0-9;]*m", "", text)
+		lines = []
+		current = logging.ERROR
+		for line in text.splitlines():
+			match = re.search(r"\|\s*(DEBUG|INFO|WARNING|ERROR|CRITICAL)\s*\|", line)
+			if match:
+				current = logging.getLevelName(match[1])
+			elif line.startswith("Traceback"):
+				current = logging.ERROR
+			if current >= level:
+				lines.append(line)
+		return "\n".join(lines).encode()
+
 	def _start(self):
 		os.execl(sys.executable, sys.executable, "-m", "xioca")
 	
@@ -943,23 +1032,16 @@ class BotManagerMod(loader.Module):
 			logging.error(f"Ошибка при проверке обновлений: {e}")
 	
 	async def on_load(self, app: Client):
-		status = self.db.set("xioca.loader", "status", True)
+		self.db.set("xioca.loader", "status", True)
 		if (restart := self.db.get("xioca.loader", "restart")):
 			if restart["type"] == "bot_restart":
 				id = restart["msg"].split(":")
-				status = self.db.get("xioca.loader", "status", True)
-				prefixes = self.db.get("xioca.loader", "prefixes", ["."])
-				prefix = " | ".join(prefixes)
-				uptime = datetime.now() - __start_time__
-				uptime_str = str(uptime).split('.')[0]
-				upt = self.S("uptime_prefix", uptime=uptime_str) if status else '\n'
-				
-				status_str = self.S("status_on") if status else self.S("status_off")
 				try:
-					await self.bot.edit_message_text(chat_id=int(id[0]), message_id=int(id[1]), text=self.S("control_menu", status=status_str, count=len(self.all_modules.modules), prefix=prefix, uptime=upt), reply_markup=control(status, self.S))
-				except:
-					pass
-		
+					await self.bot.edit_message_text(chat_id=int(id[0]), message_id=int(id[1]), **self.control_view(True))
+				except Exception:
+					logging.exception("Could not refresh BotManager message")
+				self.db.remove("xioca.loader", "restart")
+
 		if not self.db.get("xioca.loader", "start", False):
 			try:
 				await self.bot.send_message(self.all_modules.me.id, self.S("install_success"))
@@ -1036,6 +1118,7 @@ class BotManagerMod(loader.Module):
     
 		if self.all_modules.me.id != message.from_user.id:
 			return await message.answer(self.S("start_text"))
+		self.db.set("xioca.bot", "sql_status", False)
 		await message.answer(self.S("welcome_text"), reply_markup=start_kb(self.S))
 	
 	@loader.on_bot(lambda self, app, call: call.data.startswith("traceback_"))
@@ -1057,84 +1140,48 @@ class BotManagerMod(loader.Module):
 		if self.all_modules.me.id != callback.from_user.id:
 			return await callback.answer(self.S("not_your_btn"))
 		
-		cd = callback.data.split("_")
+		cd = callback.data.split("_", 2)
 		data = cd[1]
-		
+		offline = self.restart_event is not None
+		status = not offline and self.db.get("xioca.loader", "status", True)
+		if offline and data in ("control", "stop", "start", "modulemanager", "modulespage", "module", "deletemodule"):
+			self.all_modules.modules = await self.installed_modules()
+
 		if data == "back":
 			self.db.set("xioca.bot", "sql_status", False)
 			await callback.message.delete()
 			await callback.message.answer(self.S("welcome_text"), reply_markup=start_kb(self.S))
 		
-		elif data == "control":
-			status = self.db.get("xioca.loader", "status", True)
-			prefixes = self.db.get("xioca.loader", "prefixes", ["."])
-			prefix = " | ".join(prefixes)
-			uptime = datetime.now() - __start_time__
-			uptime_str = str(uptime).split('.')[0]
-			upt = self.S("uptime_prefix", uptime=uptime_str) if status else '\n'
-			status_str = self.S("status_on") if status else self.S("status_off")
-			
-			await callback.message.edit_text(self.S("control_menu", status=status_str, count=len(self.all_modules.modules), prefix=prefix, uptime=upt), reply_markup=control(status, self.S))
+		elif data in ("control", "stop"):
+			if data == "stop" and status:
+				await app.stop()
+				self.db.set("xioca.loader", "status", False)
+				status = False
+			await callback.message.edit_text(**self.control_view(status))
 
-		elif data == "stop":
-			await app.stop()
-			status = self.db.set("xioca.loader", "status", False)
-			status = self.db.get("xioca.loader", "status", True)
-			prefixes = self.db.get("xioca.loader", "prefixes", ["."])
-			prefix = " | ".join(prefixes)
-			uptime = datetime.now() - __start_time__
-			uptime_str = str(uptime).split('.')[0]
-			upt = f'\n{self.S("uptime_prefix", uptime=uptime_str)}' if status else '\n'
-			status_str = self.S("status_on") if status else self.S("status_off")
-			
-			await callback.message.edit_text(self.S("control_menu", status=status_str, count=len(self.all_modules.modules), prefix=prefix, uptime=upt), reply_markup=control(status, self.S))
-
-		elif data == "start":
-			atexit.register(self._start)
-			
-			self.db.set(
-				"xioca.loader", "restart", {
-					"msg": f"{callback.message.chat.id}:{callback.message.message_id}",
-					"type": "bot_restart",
-					"time": time.time()
-				}
-			)
-			
-			await callback.answer(self.S("starting_alert"), True)
-			prefixes = self.db.get("xioca.loader", "prefixes", ["."])
-			prefix = " | ".join(prefixes)
-			status = self.db.get("xioca.loader", "status", True)
-			await callback.message.edit_text(self.S("starting_text", count=len(self.all_modules.modules), prefix=prefix), reply_markup=control(status, self.S))
-			sys.exit(0)
-			
-		elif data == "restart":
-			atexit.register(self._start)
-			status = self.db.get("xioca.loader", "status", True)
-			
-			if not status:
+		elif data in ("start", "restart"):
+			if data == "restart" and not status:
 				return await callback.answer(self.S("need_start"))
-			
-			self.db.set(
-				"xioca.loader", "restart", {
-					"msg": f"{callback.message.chat.id}:{callback.message.message_id}",
-					"type": "bot_restart",
-					"time": time.time()
-				}
-			)
-			
-			status = self.db.set("xioca.loader", "status", True)
-			await callback.answer(self.S("restarting_alert"), True)
-			prefixes = self.db.get("xioca.loader", "prefixes", ["."])
-			prefix = " | ".join(prefixes)
-			await callback.message.edit_text(self.S("restarting_text", count=len(self.all_modules.modules), prefix=prefix), reply_markup=control(status, self.S))
+			action = "starting" if data == "start" else "restarting"
+			await callback.answer(self.S(action + "_alert"), True)
+			prefix = " | ".join(self.db.get("xioca.loader", "prefixes", ["."]))
+			await callback.message.edit_text(
+				self.S(action + "_text", count=len(self.all_modules.modules), prefix=prefix),
+				reply_markup=control(status, self.S))
+			self.db.set("xioca.loader", "restart", {
+				"msg": f"{callback.message.chat.id}:{callback.message.message_id}",
+				"type": "bot_restart", "time": time.time()
+			})
+			if offline:
+				self.restart_event.set()
+				return
+			atexit.register(self._start)
 			sys.exit(0)
-		
+
 		elif data == "checkupdate":
-			status = self.db.get("xioca.loader", "status", True)
-			
 			if not status:
 				return await callback.answer(self.S("need_start"))
-				
+
 			cu = await self._check_update()
 			if not cu:
 				return await callback.answer(self.S("latest_ver"), True)
@@ -1145,16 +1192,16 @@ class BotManagerMod(loader.Module):
 				await callback.message.edit_text(self.S("select_logs"), reply_markup=logs_kb(self.S))
 			else:
 				lvl = logger.get_valid_level(cd[2])
-				handler = logging.getLogger().handlers[0]
-				logs = ("\n".join(handler.dumps(lvl))).encode("utf-8")
+				if offline:
+					logs = self.offline_logs(lvl)
+				else:
+					handler = logging.getLogger().handlers[0]
+					logs = ("\n".join(handler.dumps(lvl))).encode("utf-8")
 				if not logs:
 					return await callback.answer(self.S("no_logs", lvl=lvl, name=logging.getLevelName(lvl)), True)
 				
-				logs = io.BytesIO(logs)
-				logs.name = f"xioca_{cd[2]}.txt"
-				document = BufferedInputFile(logs.read(), filename=f"xioca_{cd[2]}.txt")
+				document = BufferedInputFile(logs, filename=f"xioca_{cd[2]}.txt")
 				await self.bot.send_document(callback.from_user.id, document=document)
-				logs.close()
 				await callback.answer()
 				
 		elif data == "settings":
@@ -1175,7 +1222,8 @@ class BotManagerMod(loader.Module):
 				actions = True
 			
 			module = self.all_modules.get_module(name)
-			prefix = self.db.get("xioca.loader", "prefixes", ["."])[0]
+			if not module:
+				return await callback.message.edit_text(self.S("mod_manager_text"), reply_markup=modules_kb(self))
 			author = self.S("mod_author", author=module.author) if module.author else ""
 			vers = self.S("mod_version", version=module.version) if module.version else ""
 			desc = self.S("mod_desc_header", desc=module.__doc__ or self.S("no_mod_desc"))
@@ -1187,8 +1235,20 @@ class BotManagerMod(loader.Module):
 		elif data == "deletemodule":
 			mod = cd[2].lower()
 			
-			self.all_modules.unload_module(mod)
-			os.remove(f"xioca/modules/{mod}.py")
+			module = self.all_modules.get_module(mod)
+			if not module or mod in __system_mod__:
+				return await callback.answer(self.S("mod_system_prompt"))
+			if offline:
+				if module.path and module.path.stem in __system_mod__:
+					return await callback.answer(self.S("mod_system_prompt"))
+				if module.path:
+					module.path.unlink(missing_ok=True)
+				if module.url:
+					urls = self.db.get("xioca.loader", "modules", [])
+					self.db.set("xioca.loader", "modules", [url for url in urls if url != module.url])
+				self.all_modules.modules.remove(module)
+			else:
+				self.all_modules.unload_module(mod)
 			
 			await callback.answer(self.S("mod_unloaded", mod=mod), True)
 			return await callback.message.edit_text(self.S("mod_manager_text"), reply_markup=modules_kb(self, page=0))
@@ -1207,34 +1267,26 @@ class BotManagerMod(loader.Module):
 		elif data == "info":
 			return await callback.message.edit_text(self.S("info_text", ver=__version__), disable_web_page_preview=True, reply_markup=info_kb(self.S))
 
-	@loader.on_bot(lambda _, m: True)
-	async def watcher(self, app, message):
-		status = self.db.get("xioca.bot", "sql_status", True)
-		
-		if not status:
+	@loader.on_bot(lambda self, app, m: bool(m.text) and m.text != "/start")
+	async def database_message_handler(self, app, message):
+		if message.chat.id != self.all_modules.me.id or message.from_user.id != self.all_modules.me.id:
 			return
-		
-		if message.from_user.id != self.all_modules.me.id:
+		if not self.db.get("xioca.bot", "sql_status", False):
 			return
-		
-		chat_id = message.from_user.id
-		
-		if not message.text.startswith("self.db.") and not message.text.startswith("db."):
-			return await self.bot.send_message(chat_id, self.S("not_sql"))
-		
+		if not message.text.startswith(("self.db.", "db.")):
+			return await self.bot.send_message(message.chat.id, self.S("not_sql"))
+
+		# Only database calls with literal arguments belong in the polling process.
 		try:
-			result = html.escape(str(await meval(message.text, globals(), **self.getattrs(app, message))))
-		except:
-			return await self.bot.send_message(chat_id, self.S("sql_error", error=html.escape(traceback.format_exc())))
-		
-		output = (self.S("sql_success", result=result))
-		outputs = [output[i: i + 4083] for i in range(0, len(output), 4083)]
-		await self.bot.send_message(chat_id, f"{outputs[0]}")
-		for output in outputs[1:]:
-			await self.bot.send_message(chat_id, f"<code>{output}</code>")
-	
-	def getattrs(self, app: Client, message: types.Message):
-		return {
-			"self": self,
-			"db": self.db
-			}
+			query = ast.parse(message.text.removeprefix("self."), mode="eval").body
+			if not (isinstance(query, ast.Call) and isinstance(query.func, ast.Attribute)
+					and isinstance(query.func.value, ast.Name) and query.func.value.id == "db"
+					and query.func.attr in {"get", "set", "remove", "exists", "keys", "get_collection", "drop_table"}):
+				return await self.bot.send_message(message.chat.id, self.S("not_sql"))
+			args = [ast.literal_eval(arg) for arg in query.args]
+			kwargs = {arg.arg: ast.literal_eval(arg.value) for arg in query.keywords}
+			result = str(getattr(self.db, query.func.attr)(*args, **kwargs))
+		except Exception as error:
+			return await self.bot.send_message(message.chat.id, self.S("sql_error", error=html.escape(str(error))))
+		for index in range(0, max(1, len(result)), 3000):
+			await self.bot.send_message(message.chat.id, self.S("sql_success", result=html.escape(result[index:index + 3000])))
