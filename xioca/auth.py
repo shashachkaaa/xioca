@@ -16,6 +16,7 @@ import qrcode
 
 from datetime import datetime
 from getpass import getpass
+from pathlib import Path
 from typing import Union, Tuple, NoReturn
 
 from pyrogram import Client, types, errors, raw
@@ -59,9 +60,19 @@ def colored_input(prompt: str = "", hide: bool = False) -> str:
 class Auth:
     """Авторизация в аккаунт"""
 
-    def __init__(self, session_name: str = "../xioca") -> None:
-        # Use the bind-mounted directory in Docker; preserve the legacy path elsewhere.
-        self.session_name = os.environ.get("XIOCA_SESSION_NAME", session_name)
+    def __init__(self, session_name: str = "xioca") -> None:
+        # Pyrogram resolves relative names against the entry point, while
+        # os.path checks them against cwd. Use one absolute stem everywhere.
+        name = Path(os.environ.get("XIOCA_SESSION_NAME", session_name)).expanduser()
+        stem = Path.cwd() / name
+        if not name.is_absolute() and not Path(f"{stem}.session").is_file():
+            if name == Path("xioca") and "XIOCA_SESSION_NAME" not in os.environ:
+                legacy = Path.cwd().parent / name
+            else:
+                legacy = Path(__file__).resolve().parent / name
+            if Path(f"{legacy}.session").is_file():
+                stem = legacy
+        self.session_name = str(stem)
         self.config_path = "./config.ini"
         self.api_id = None
         self.api_hash = None
@@ -215,16 +226,19 @@ class Auth:
     async def authorize(self) -> Union[Tuple[types.User, Client], NoReturn]:
         """Процесс авторизации с выбором метода"""
 
-        if os.path.exists(f"{self.session_name}.session"):
+        if Path(f"{self.session_name}.session").is_file():
             self.api_id, self.api_hash, self.device_model = self._load_config()
             self.app = Client(self.session_name, self.api_id, self.api_hash)
             await self.app.connect()
             try:
                 me = await self.app.get_me()
                 return me, self.app
-            except Exception:
+            except (errors.AuthKeyUnregistered, errors.SessionExpired, errors.SessionRevoked):
                 await self.app.disconnect()
                 logging.warning("Invalid session. Please log in again.")
+            except Exception:
+                await self.app.disconnect()
+                raise
                 
         print("\n\x1b[1mAUTHORIZATION METHOD:\x1b[0m")
         print("1. Console (Phone / QR)")
