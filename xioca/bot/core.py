@@ -5,6 +5,8 @@
 # 🌐 Source: https://github.com/shashachkaaa/xioca
 # 📝 Docs:   https://www.gnu.org/licenses/agpl-3.0.html
 
+import json
+import os
 import logging
 import asyncio
 import sys
@@ -37,6 +39,7 @@ class BotManager(Events, TokenManager):
         logging.info("Loading bot manager...")
         error_text = "Userbot requires a bot. Please create a bot and restart the userbot."
 
+        self._db.set("xioca.bot", "owner_id", self._all_modules.me.id)
         if not self._token:
             self._token = await self._create_bot()
             if self._token is False:
@@ -62,13 +65,16 @@ class BotManager(Events, TokenManager):
         self._dp.inline_query.register(self._inline_handler)
         self._dp.callback_query.register(self._callback_handler)
         self._dp.chosen_inline_result.register(self._chosen_inline_result_handler)
-        asyncio.create_task(self._dp.start_polling(self.bot, allowed_updates=["message", "inline_query", "callback_query", "chosen_inline_result"],))
+        if not os.getenv("XIOCA_MANAGER_SOCKET"):
+            asyncio.create_task(self._dp.start_polling(self.bot, allowed_updates=["message", "inline_query", "callback_query", "chosen_inline_result"],))
         self.bot.manager = self
         
         bot_info = await self.bot.get_me()
         await self._app.unblock_user(bot_info.username)
-        m = await self._app.send_message(bot_info.id, "/start")
-        await m.delete()
+        if self._db.get("xioca.bot", "started_id") != bot_info.id:
+            m = await self._app.send_message(bot_info.id, "/start")
+            await m.delete()
+            self._db.set("xioca.bot", "started_id", bot_info.id)
         
         user_info = await self._app.get_me()
         user_first_name = user_info.first_name
@@ -84,3 +90,36 @@ class BotManager(Events, TokenManager):
         
         logging.info("Bot manager successfully loaded")
         return True
+
+    async def serve(self):
+        from pyrogram.methods.utilities.idle import idle
+
+        path = os.getenv("XIOCA_MANAGER_SOCKET")
+        if not path:
+            return await idle()
+
+        reader, writer = await asyncio.open_unix_connection(path, limit=2**20)
+        handlers = set()
+
+        async def dispatch(raw):
+            try:
+                await self._dp.feed_raw_update(self.bot, json.loads(raw))
+            except Exception:
+                logging.exception("Failed to process bot update")
+
+        async def receive():
+            while raw := await reader.readline():
+                task = asyncio.create_task(dispatch(raw))
+                handlers.add(task)
+                task.add_done_callback(handlers.discard)
+
+        tasks = [asyncio.create_task(idle()), asyncio.create_task(receive())]
+        try:
+            done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            for task in done:
+                task.result()
+        finally:
+            writer.close()
+            for task in [*tasks, *handlers]:
+                task.cancel()
+            await asyncio.gather(*tasks, *handlers, return_exceptions=True)

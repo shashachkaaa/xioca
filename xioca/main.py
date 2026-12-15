@@ -11,7 +11,6 @@ import json
 import logging
 import requests
 
-from pyrogram.methods.utilities.idle import idle
 from .db import db
 from . import auth, loader, logger, utils
 
@@ -58,7 +57,7 @@ async def main():
     #requests.get(f"https://xioca.live/api/addstat?user_id={modules.me.id}")
     logging.info(f"Started successfully for [ID: {modules.me.id}]. Type {prefix}help in the chat for a list of commands\nYour bot: @{bot_info.username} [ID: {bot_info.id}]")
 
-    await idle()
+    await modules.bot_manager.serve()
 
     logging.info("Shutting down...")
 

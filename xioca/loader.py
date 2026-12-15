@@ -28,6 +28,7 @@ from types import FunctionType, LambdaType
 import pyrogram
 from pyrogram import Client, types, filters
 from pyrogram.handlers import MessageHandler
+from . import __system_mod__
 from .db import db
 from . import dispatcher, utils, bot, dragon
 
@@ -501,7 +502,11 @@ class ModulesManager:
 
         logging.info("Loading modules...")
 
+        safe = os.getenv("XIOCA_SAFE_MODE") == "1"
+        disabled = set(self._db.get(__name__, "disabled", []))
         for local_module in filter(lambda f: f.endswith(".py") and not f.startswith("_"), os.listdir(self._local_modules_path)):
+            if Path(local_module).stem not in __system_mod__ and (safe or local_module in disabled):
+                continue
             file_path = os.path.join(os.path.abspath("."), self._local_modules_path, local_module)
 
             try:
@@ -527,7 +532,13 @@ class ModulesManager:
 
         await self.send_on_loads()
 
+        if safe:
+            logging.warning("Safe mode: skipped third-party modules")
+            return True
+
         for custom_module in self._db.get(__name__, "modules", []):
+            if custom_module in disabled:
+                continue
             try:
                 fixed_url = self._convert_github_url(custom_module)
 

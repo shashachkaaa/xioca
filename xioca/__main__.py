@@ -5,17 +5,14 @@
 # 🌐 Source: https://github.com/shashachkaaa/xioca
 # 📝 Docs:   https://www.gnu.org/licenses/agpl-3.0.html
 
+import argparse
+import asyncio
+import os
 import sys
 
 if sys.version_info < (3, 8, 0):
     print("Требуется Python 3.8 или выше")
     sys.exit(1)
-
-
-import asyncio
-import argparse
-
-from . import main, logger
 
 
 def parse_arguments():
@@ -30,6 +27,18 @@ def parse_arguments():
 
     return parser.parse_args()
 
+async def run_manager(level):
+    from .supervisor import Supervisor
+
+    await Supervisor().run(level)
+
+
 if __name__ == "__main__":
-    logger.setup_logger(parse_arguments().logLevel)
-    asyncio.run(main.main())
+    level = parse_arguments().logLevel
+    if os.name == "posix" and not os.getenv("XIOCA_MANAGER_SOCKET"):
+        asyncio.run(run_manager(level))
+    else:
+        from . import main, logger
+
+        logger.setup_logger(level)
+        asyncio.run(main.main())
