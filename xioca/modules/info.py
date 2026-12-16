@@ -6,13 +6,14 @@
 # 📝 Docs:   https://www.gnu.org/licenses/agpl-3.0.html
 
 import platform
+from html import escape
 from datetime import datetime
 
 from aiogram.types import InlineKeyboardButton, CallbackQuery
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 from pyrogram import Client, types
 
-from .. import loader, utils, __version__, __start_time__
+from .. import loader, __version__, __start_time__
 
 
 @loader.module("Xioca Info")
@@ -21,17 +22,10 @@ class InformationMod(loader.Module):
 
     strings = {
         "ru": {
-            "info_full": (
-                "<b>👾 Xioca UserBot</b> <code>v{ver}</code>\n"
-                "➖➖➖➖➖➖➖➖➖➖\n"
-                "👤 <b>Владелец:</b> {mention}\n"
-                "📦 <b>Модули:</b> <code>{count}</code>\n"
-                "🕰 <b>Аптайм:</b> <code>{uptime}</code>\n"
-                "🐍 <b>Python:</b> <code>{py_ver}</code>\n"
-                "⌨️ <b>Префиксы:</b> <code>{prefixes}</code>\n"
-                "➖➖➖➖➖➖➖➖➖➖\n"
-                "<i>💭 System active and ready.</i>"
-            ),
+            "owner": "Владелец",
+            "modules": "Модули",
+            "uptime": "В работе",
+            "prefixes": "Префиксы",
             "btn_refresh": "🔄 Обновить",
             "btn_close": "🗑️ Закрыть",
             "access_denied": "🚫 Доступ запрещен",
@@ -46,17 +40,10 @@ class InformationMod(loader.Module):
             "time_s": "с",
         },
         "en": {
-            "info_full": (
-                "<b>👾 Xioca UserBot</b> <code>v{ver}</code>\n"
-                "➖➖➖➖➖➖➖➖➖➖\n"
-                "👤 <b>Owner:</b> {mention}\n"
-                "📦 <b>Modules:</b> <code>{count}</code>\n"
-                "🕰 <b>Uptime:</b> <code>{uptime}</code>\n"
-                "🐍 <b>Python:</b> <code>{py_ver}</code>\n"
-                "⌨️ <b>Prefixes:</b> <code>{prefixes}</code>\n"
-                "➖➖➖➖➖➖➖➖➖➖\n"
-                "<i>💭 System active and ready.</i>"
-            ),
+            "owner": "Owner",
+            "modules": "Modules",
+            "uptime": "Uptime",
+            "prefixes": "Prefixes",
             "btn_refresh": "🔄 Refresh",
             "btn_close": "🗑️ Close",
             "access_denied": "🚫 Access denied",
@@ -71,17 +58,10 @@ class InformationMod(loader.Module):
             "time_s": "s",
         },
         "be": {
-            "info_full": (
-                "<b>👾 Xioca UserBot</b> <code>v{ver}</code>\n"
-                "➖➖➖➖➖➖➖➖➖➖\n"
-                "👤 <b>Уладальнік:</b> {mention}\n"
-                "📦 <b>Модулі:</b> <code>{count}</code>\n"
-                "🕰 <b>Аптайм:</b> <code>{uptime}</code>\n"
-                "🐍 <b>Python:</b> <code>{py_ver}</code>\n"
-                "⌨️ <b>Прэфіксы:</b> <code>{prefixes}</code>\n"
-                "➖➖➖➖➖➖➖➖➖➖\n"
-                "<i>💭 System active and ready.</i>"
-            ),
+            "owner": "Уладальнік",
+            "modules": "Модулі",
+            "uptime": "Аптайм",
+            "prefixes": "Прэфіксы",
             "btn_refresh": "🔄 Абнавіць",
             "btn_close": "🗑️ Закрыць",
             "access_denied": "🚫 Доступ забаронены",
@@ -96,17 +76,10 @@ class InformationMod(loader.Module):
             "time_s": "с",
         },
         "de": {
-            "info_full": (
-                "<b>👾 Xioca UserBot</b> <code>v{ver}</code>\n"
-                "➖➖➖➖➖➖➖➖➖➖\n"
-                "👤 <b>Besitzer:</b> {mention}\n"
-                "📦 <b>Module:</b> <code>{count}</code>\n"
-                "🕰 <b>Uptime:</b> <code>{uptime}</code>\n"
-                "🐍 <b>Python:</b> <code>{py_ver}</code>\n"
-                "⌨️ <b>Präfixe:</b> <code>{prefixes}</code>\n"
-                "➖➖➖➖➖➖➖➖➖➖\n"
-                "<i>💭 System active and ready.</i>"
-            ),
+            "owner": "Besitzer",
+            "modules": "Module",
+            "uptime": "Uptime",
+            "prefixes": "Präfixe",
             "btn_refresh": "🔄 Aktualisieren",
             "btn_close": "🗑️ Schließen",
             "access_denied": "🚫 Zugriff verweigert",
@@ -121,17 +94,10 @@ class InformationMod(loader.Module):
             "time_s": "s",
         },
         "es": {
-            "info_full": (
-                "<b>👾 Xioca UserBot</b> <code>v{ver}</code>\n"
-                "➖➖➖➖➖➖➖➖➖➖\n"
-                "👤 <b>Propietario:</b> {mention}\n"
-                "📦 <b>Módulos:</b> <code>{count}</code>\n"
-                "🕰 <b>Uptime:</b> <code>{uptime}</code>\n"
-                "🐍 <b>Python:</b> <code>{py_ver}</code>\n"
-                "⌨️ <b>Prefixes:</b> <code>{prefixes}</code>\n"
-                "➖➖➖➖➖➖➖➖➖➖\n"
-                "<i>💭 System active and ready.</i>"
-            ),
+            "owner": "Propietario",
+            "modules": "Módulos",
+            "uptime": "Tiempo activo",
+            "prefixes": "Prefijos",
             "btn_refresh": "🔄 Actualizar",
             "btn_close": "🗑️ Cerrar",
             "access_denied": "🚫 Acceso denegado",
@@ -146,17 +112,10 @@ class InformationMod(loader.Module):
             "time_s": "s",
         },
         "fr": {
-            "info_full": (
-                "<b>👾 Xioca UserBot</b> <code>v{ver}</code>\n"
-                "➖➖➖➖➖➖➖➖➖➖\n"
-                "👤 <b>Propriétaire:</b> {mention}\n"
-                "📦 <b>Modules:</b> <code>{count}</code>\n"
-                "🕰 <b>Uptime:</b> <code>{uptime}</code>\n"
-                "🐍 <b>Python:</b> <code>{py_ver}</code>\n"
-                "⌨️ <b>Préfixes:</b> <code>{prefixes}</code>\n"
-                "➖➖➖➖➖➖➖➖➖➖\n"
-                "<i>💭 System active and ready.</i>"
-            ),
+            "owner": "Propriétaire",
+            "modules": "Modules",
+            "uptime": "Uptime",
+            "prefixes": "Préfixes",
             "btn_refresh": "🔄 Actualiser",
             "btn_close": "🗑️ Fermer",
             "access_denied": "🚫 Accès refusé",
@@ -171,17 +130,10 @@ class InformationMod(loader.Module):
             "time_s": "s",
         },
         "it": {
-            "info_full": (
-                "<b>👾 Xioca UserBot</b> <code>v{ver}</code>\n"
-                "➖➖➖➖➖➖➖➖➖➖\n"
-                "👤 <b>Proprietario:</b> {mention}\n"
-                "📦 <b>Moduli:</b> <code>{count}</code>\n"
-                "🕰 <b>Uptime:</b> <code>{uptime}</code>\n"
-                "🐍 <b>Python:</b> <code>{py_ver}</code>\n"
-                "⌨️ <b>Prefissi:</b> <code>{prefixes}</code>\n"
-                "➖➖➖➖➖➖➖➖➖➖\n"
-                "<i>💭 System active and ready.</i>"
-            ),
+            "owner": "Proprietario",
+            "modules": "Moduli",
+            "uptime": "Uptime",
+            "prefixes": "Prefissi",
             "btn_refresh": "🔄 Aggiorna",
             "btn_close": "🗑️ Chiudi",
             "access_denied": "🚫 Accesso negato",
@@ -196,17 +148,10 @@ class InformationMod(loader.Module):
             "time_s": "s",
         },
         "kk": {
-            "info_full": (
-                "<b>👾 Xioca UserBot</b> <code>v{ver}</code>\n"
-                "➖➖➖➖➖➖➖➖➖➖\n"
-                "👤 <b>Иесі:</b> {mention}\n"
-                "📦 <b>Модульдер:</b> <code>{count}</code>\n"
-                "🕰 <b>Аптайм:</b> <code>{uptime}</code>\n"
-                "🐍 <b>Python:</b> <code>{py_ver}</code>\n"
-                "⌨️ <b>Префикстер:</b> <code>{prefixes}</code>\n"
-                "➖➖➖➖➖➖➖➖➖➖\n"
-                "<i>💭 System active and ready.</i>"
-            ),
+            "owner": "Иесі",
+            "modules": "Модульдер",
+            "uptime": "Аптайм",
+            "prefixes": "Префикстер",
             "btn_refresh": "🔄 Жаңарту",
             "btn_close": "🗑️ Жабу",
             "access_denied": "🚫 Рұқсат етілмеген",
@@ -221,17 +166,10 @@ class InformationMod(loader.Module):
             "time_s": "с",
         },
         "uz": {
-            "info_full": (
-                "<b>👾 Xioca UserBot</b> <code>v{ver}</code>\n"
-                "➖➖➖➖➖➖➖➖➖➖\n"
-                "👤 <b>Ega:</b> {mention}\n"
-                "📦 <b>Modullar:</b> <code>{count}</code>\n"
-                "🕰 <b>Uptime:</b> <code>{uptime}</code>\n"
-                "🐍 <b>Python:</b> <code>{py_ver}</code>\n"
-                "⌨️ <b>Prefixlar:</b> <code>{prefixes}</code>\n"
-                "➖➖➖➖➖➖➖➖➖➖\n"
-                "<i>💭 System active and ready.</i>"
-            ),
+            "owner": "Ega",
+            "modules": "Modullar",
+            "uptime": "Uptime",
+            "prefixes": "Prefixlar",
             "btn_refresh": "🔄 Yangilash",
             "btn_close": "🗑️ Yopish",
             "access_denied": "🚫 Kirish taqiqlangan",
@@ -255,30 +193,21 @@ class InformationMod(loader.Module):
         hours, seconds = divmod(seconds, 3600)
         minutes, seconds = divmod(seconds, 60)
 
-        parts = []
-        if days > 0:
-            parts.append(f"{days}{self.S('time_d')}")
-        if hours > 0:
-            parts.append(f"{hours}{self.S('time_h')}")
-        if minutes > 0:
-            parts.append(f"{minutes}{self.S('time_m')}")
-        if not parts:
-            parts.append(f"{seconds}{self.S('time_s')}")
-        return " ".join(parts[:2])
+        units = ((days, "time_d"), (hours, "time_h"), (minutes, "time_m"), (seconds, "time_s"))
+        parts = [f"{value} {self.S(unit)}" for value, unit in units if value]
+        return " ".join(parts[:2]) or f"0 {self.S('time_s')}"
 
     def _get_info_text(self, me: types.User, modules_count: int, prefixes: list) -> str:
-        """Генерирует основной текст сообщения"""
-        mention = f"<a href='tg://user?id={me.id}'>{utils.get_display_name(me)}</a>"
-        prefix_str = " | ".join(prefixes) if prefixes else self.S("no_prefix")
-
-        return self.S(
-            "info_full",
-            ver=__version__,
-            mention=mention,
-            count=modules_count,
-            uptime=self._get_uptime_str(),
-            py_ver=platform.python_version(),
-            prefixes=prefix_str,
+        """Общий вид карточки при вызове и обновлении."""
+        name = " ".join(filter(None, (me.first_name, me.last_name))) or str(me.id)
+        mention = f'<a href="tg://user?id={me.id}">{escape(name)}</a>'
+        prefix_text = "  ".join(f"<code>{escape(p)}</code>" for p in (prefixes or []) if p)
+        return (
+            f"🌙 <b>Xioca</b>  <code>v{escape(__version__)}</code>\n"
+            f"{self.S('owner')} · {mention}\n\n"
+            f"<blockquote><b>{self.S('uptime')}</b>  {self._get_uptime_str()}\n"
+            f"<b>{self.S('modules')}</b>  {modules_count}   ·   <b>Python</b>  {platform.python_version()}\n"
+            f"<b>{self.S('prefixes')}</b>  {prefix_text or self.S('no_prefix')}</blockquote>"
         )
 
     def _get_keyboard(self):
